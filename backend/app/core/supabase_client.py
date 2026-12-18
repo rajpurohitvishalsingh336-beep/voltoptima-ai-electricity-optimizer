@@ -4,6 +4,7 @@ from supabase import Client, create_client
 from typing import Optional
 
 from app.core.config import settings
+from app.core.local_auth import TOKEN_PREFIX, verify_local_access_token
 
 security = HTTPBearer(auto_error=False)
 
@@ -50,7 +51,17 @@ async def get_current_user(
     """
     token = credentials.credentials.strip() if credentials and credentials.credentials else None
 
-    # 1. Verify real 3-part Supabase JWT
+    # 1. Verify HMAC-signed local User ID bearer tokens (`vlocal.<payload>.<sig>`)
+    if token and token.startswith(TOKEN_PREFIX):
+        local_user = verify_local_access_token(token)
+        if not local_user:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired local User ID session token.",
+            )
+        return local_user
+
+    # 2. Verify real 3-part Supabase JWT
     if token and token != "demo-token":
         if token.count(".") != 2:
             raise HTTPException(
@@ -64,11 +75,13 @@ async def get_current_user(
                 email = user_response.user.email or "consumer@electricity-ai.org"
                 return {
                     "id": user_response.user.id,
+                    "user_id": (user_response.user.user_metadata or {}).get("user_id") or email,
                     "email": email,
                     "full_name": (user_response.user.user_metadata or {}).get("full_name")
                     or email.split("@")[0].capitalize(),
                     "token": token,
                     "is_demo": False,
+                    "auth_provider": "supabase",
                 }
         except HTTPException:
             raise
@@ -83,14 +96,16 @@ async def get_current_user(
             detail="Authentication failed.",
         )
 
-    # 2. Controlled Demo Sandbox Access (when enabled)
+    # 3. Controlled Demo Sandbox Access (when enabled)
     if settings.ALLOW_DEMO_MODE:
         return {
             "id": DEMO_USER_ID,
+            "user_id": "DEMO-AP-001",
             "email": DEMO_USER_EMAIL,
             "full_name": "Demo Consumer",
             "token": "demo-token",
             "is_demo": True,
+            "auth_provider": "demo",
         }
 
     raise HTTPException(

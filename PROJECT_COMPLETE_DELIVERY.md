@@ -27,9 +27,10 @@
 ---
 
 ## 2. Verification Summary
-- **Backend (`pytest -v`):** **30/30 passed** (`6.85s`).
-- **Frontend (`npx tsc --noEmit` & `npm run build`):** **0 TypeScript errors**, **21/21 static routes compiled cleanly**.
-- **Deployment Ready:** Includes `.env.example`, `backend/requirements.txt`, `render.yaml`, `frontend/vercel.json`, and Supabase migrations `001`, `002`, and `003`.
+- **Backend (`pytest -v`):** **36/36 passed** (`35.65s`).
+- **Frontend (`npm run lint` & `npm run build`):** **0 TypeScript errors**, **21/21 static routes compiled cleanly**.
+- **Localhost Browser E2E & Sample Data (`sample_data/`):** Verified PDF OCR (`sample_ap_bill.pdf`) and 12-month CSV upload (`ap_household_consumption.csv`) with live screenshots saved in `docs/screenshots/dashboard_verified.png` and `docs/screenshots/assistant_verified.png`.
+- **Deployment Ready:** Includes `.env.example`, `backend/requirements.txt`, `render.yaml`, `frontend/vercel.json`, `COMPLETE_SUPABASE_SCHEMA.sql`, and Supabase migrations `001`, `002`, and `003`.
 
 ---
 

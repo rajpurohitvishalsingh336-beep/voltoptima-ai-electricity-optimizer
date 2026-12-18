@@ -113,7 +113,7 @@ async def update_appliance(
         except Exception:
             pass
     else:
-        updated = storage_fallback.update_record("appliances", appliance_id, update_data)
+        updated = storage_fallback.update_record("appliances", appliance_id, update_data, user_id=user["id"])
 
     if not updated:
         raise HTTPException(status_code=404, detail="Appliance not found")
@@ -163,5 +163,5 @@ async def delete_appliance(appliance_id: str, user: dict = Depends(get_current_u
         except Exception:
             pass
     else:
-        storage_fallback.delete_record("appliances", appliance_id)
+        storage_fallback.delete_record("appliances", appliance_id, user_id=user["id"])
     return {"status": "deleted", "id": appliance_id}

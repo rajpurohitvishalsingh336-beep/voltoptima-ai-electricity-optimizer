@@ -1,8 +1,12 @@
 import os
 import json
 import uuid
+from pathlib import Path
 from typing import Dict, List, Any, Optional
-from datetime import datetime
+from datetime import datetime, timezone
+
+LOCAL_DATA_FILE = Path(__file__).resolve().parents[2] / ".local_data.json"
+DEMO_SANDBOX_UID = "00000000-0000-0000-0000-000000000001"
 
 class LocalStorageFallback:
     _instance = None
@@ -169,8 +173,40 @@ class LocalStorageFallback:
                     "estimated_monthly_cost": 360.0
                 }
             ],
-            "consumption_anomalies": []
+            "consumption_anomalies": [],
+            "households": []
         }
+        self._load_persisted_user_data()
+
+    def _load_persisted_user_data(self) -> None:
+        if os.getenv("PYTEST_CURRENT_TEST") or not LOCAL_DATA_FILE.exists():
+            return
+        try:
+            saved = json.loads(LOCAL_DATA_FILE.read_text(encoding="utf-8"))
+            if not isinstance(saved, dict):
+                return
+            for table, rows in saved.items():
+                if not isinstance(rows, list):
+                    continue
+                existing = self.data.setdefault(table, [])
+                existing_ids = {r.get("id") for r in existing}
+                for row in rows:
+                    if isinstance(row, dict) and row.get("id") not in existing_ids:
+                        existing.append(row)
+        except Exception:
+            pass
+
+    def _persist_user_data(self) -> None:
+        if os.getenv("PYTEST_CURRENT_TEST"):
+            return
+        try:
+            filtered = {
+                table: [r for r in rows if r.get("user_id") != DEMO_SANDBOX_UID]
+                for table, rows in self.data.items()
+            }
+            LOCAL_DATA_FILE.write_text(json.dumps(filtered, indent=2), encoding="utf-8")
+        except Exception:
+            pass
 
     @classmethod
     def get_instance(cls):
@@ -182,7 +218,7 @@ class LocalStorageFallback:
         records = self.data.get(table, [])
         if user_id:
             # Allow fallback records for demo or matching user
-            return [r for r in records if r.get("user_id") == user_id or user_id == "00000000-0000-0000-0000-000000000001"]
+            return [r for r in records if r.get("user_id") == user_id]
         return records
 
     def insert_record(self, table: str, record: Dict[str, Any]) -> Dict[str, Any]:
@@ -191,24 +227,44 @@ class LocalStorageFallback:
         if "id" not in record:
             record["id"] = str(uuid.uuid4())
         if "created_at" not in record:
-            record["created_at"] = datetime.utcnow().isoformat()
+            record["created_at"] = datetime.now(timezone.utc).isoformat()
         self.data[table].append(record)
+        self._persist_user_data()
         return record
 
-    def update_record(self, table: str, record_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def update_record(
+        self,
+        table: str,
+        record_id: str,
+        updates: Dict[str, Any],
+        user_id: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
         records = self.data.get(table, [])
         for r in records:
-            if r.get("id") == record_id:
+            if r.get("id") == record_id and (user_id is None or r.get("user_id") == user_id):
                 r.update(updates)
-                r["updated_at"] = datetime.utcnow().isoformat()
+                r["updated_at"] = datetime.now(timezone.utc).isoformat()
+                self._persist_user_data()
                 return r
         return None
 
-    def delete_record(self, table: str, record_id: str) -> bool:
+    def delete_record(
+        self,
+        table: str,
+        record_id: str,
+        user_id: Optional[str] = None,
+    ) -> bool:
         if table not in self.data:
             return False
         initial_len = len(self.data[table])
-        self.data[table] = [r for r in self.data[table] if r.get("id") != record_id]
-        return len(self.data[table]) < initial_len
+        self.data[table] = [
+            r
+            for r in self.data[table]
+            if not (r.get("id") == record_id and (user_id is None or r.get("user_id") == user_id))
+        ]
+        changed = len(self.data[table]) < initial_len
+        if changed:
+            self._persist_user_data()
+        return changed
 
 storage_fallback = LocalStorageFallback.get_instance()

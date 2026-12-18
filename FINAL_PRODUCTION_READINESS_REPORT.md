@@ -30,18 +30,19 @@
 
 | Check | Command / Target | Result |
 |---|---|---|
-| Backend Unit, ML, DSA, Security & Mocked AI Tests | `pytest -v` | **34/34 PASSED** (`33.11s`, 0 skipped) |
-| Frontend TypeScript Check | `npx tsc --noEmit` | **PASSED** (0 errors) |
+| Backend Unit, ML, DSA, Security & Mocked AI Tests | `pytest -v` | **36/36 PASSED** (`35.65s`, 0 skipped) |
+| Frontend Lint & TypeScript Check | `npm run lint` (`tsc --noEmit`) | **PASSED** (0 errors) |
 | Frontend Production Build | `npm run build` | **PASSED** (`21/21` static routes compiled) |
-| Live Local Frontend Routes | `http://127.0.0.1:3000/*` | **18/18 returned HTTP 200** |
+| Live Local Browser E2E Verification | `http://localhost:3000/*` + `sample_data/` | **PASSED** (`18/18` routes HTTP 200, PDF & CSV upload, 0 console/API errors, screenshots in `docs/screenshots/`) |
 | Live Local Backend E2E Journey | `http://127.0.0.1:8000` | **PASSED** (Health, CORS, Household, PDF Upload/Confirm/Intelligence, Appliances, ML/Forecast, Chat, Recommendations, Goals/Plans, Simulator, Reports, Environmental, Community) |
 
 ---
 
 ## 3. Live Integration Results
 
-- **OpenAI API (Live Networked Call):** **Not Executed (Blocked locally)**. `OPENAI_API_KEY` is not configured in `backend/.env` or environment variables, and this execution sandbox has no outbound DNS. All OpenAI Responses API code paths (`POST /api/chat`, Vision OCR, Bill Intelligence, Recommendations, and error handlers) were verified with `unittest.mock.patch` against `OpenAIService`.
-- **Supabase Live DB/Auth/Storage:** **Not Executed (Blocked locally)**. Probing `NEXT_PUBLIC_SUPABASE_URL` via `httpx` returned `ConnectError: [Errno 11001] getaddrinfo failed` (no outbound DNS in sandbox). Multi-user JWT/RLS isolation and migration `003_security_and_ai_fixes.sql` were verified via mocked Supabase JWT tests and SQL inspection.
+- **OpenAI API (Live Networked Call):** **BLOCKED (Locally)**. `OPENAI_API_KEY` is unconfigured (`backend/.env` has `openai_configured: False`), and this execution sandbox has no outbound DNS. All OpenAI Responses API code paths (`POST /api/chat`, Vision OCR, Bill Intelligence, Recommendations, and error handlers) were verified with `unittest.mock.patch` against `OpenAIService` plus deterministic APERC fallbacks.
+- **Supabase Live DB/Auth/Storage:** **BLOCKED (Locally)**. Probing `NEXT_PUBLIC_SUPABASE_URL` via `httpx` returned `ConnectError: [Errno 11001] getaddrinfo failed` (no outbound DNS in sandbox). Multi-user JWT/RLS isolation and migration `003_security_and_ai_fixes.sql` (also synced into `COMPLETE_SUPABASE_SCHEMA.sql`) were verified via mocked Supabase JWT tests and SQL inspection.
+- **Example Dataset & Browser E2E Verification (`sample_data/`):** **PASSED**. Uploaded `sample_data/sample_ap_bill.pdf` (`APEPDCL`, `250 kWh`, `₹1,378.25`, masked `1045****543`, `100%` confidence) and `sample_data/ap_household_consumption.csv` (`12` monthly records, `100%` completeness), confirming `/bills` APERC charges, `/environmental` (`159.9 kg CO₂e`), and `/assistant` formatted Markdown (`docs/screenshots/dashboard_verified.png`, `docs/screenshots/assistant_verified.png`).
 - **ML Validation on Historical Series:** Verified on both the 4-bill demo sandbox (`MAE=10.30`, `RMSE=11.67`, `R²=0.918` in-sample; Isolation Forest flagged `300 kWh` spike) and a 12-month AP seasonal series (`out_of_sample_chronological_holdout`: `MAE=36.32`/`43.05`, `RMSE=38.00`/`45.49`, `79.1%` Summer-vs-Winter swing).
 
 ---
@@ -82,5 +83,5 @@
 
 ## 7. Final Completion Status
 
-- **Codebase, Build, Local E2E, Security Hardening & Academic Documentation:** **100% Complete & Verified Locally** (`34/34` pytest passed, `tsc --noEmit` passed, `next build` `21/21` routes passed, `18/18` live local routes HTTP 200, E2E HTTP journey passed).
-- **External Cloud Validation (Live OpenAI Key, Live Supabase SQL Migration `003`, Live Render/Vercel Deployment):** **Blocked in offline sandbox / Pending user credentials & deployment approval**.
+- **Codebase, Build, Local E2E, Security Hardening & Academic Documentation:** **Complete & Verified Locally** (`36/36` pytest passed, `npm run lint` passed, `next build` `21/21` routes passed, live browser E2E with `sample_data/` passed with screenshots saved in `docs/screenshots/`).
+- **External Cloud Validation (Live OpenAI Key, Live Supabase SQL Migration `003`, Live Render/Vercel Deployment):** **BLOCKED in offline sandbox / Pending user API key & external cloud deployment**. See [`FINAL_COMPLETION_REPORT.md`](./FINAL_COMPLETION_REPORT.md) for the exact per-module status matrix.

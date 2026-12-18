@@ -24,7 +24,12 @@ class HouseholdUpdateRequest(BaseModel):
 async def get_household_profile(user: dict = Depends(get_current_user)):
     """Returns the authenticated user's household electricity profile."""
     profile = fetch_user_household(user)
-    return {**profile, "email": user.get("email"), "full_name": user.get("full_name")}
+    return {
+        **profile,
+        "user_id": user.get("user_id") or user.get("id"),
+        "email": user.get("email"),
+        "full_name": user.get("full_name"),
+    }
 
 
 @router.put("", response_model=Dict[str, Any])

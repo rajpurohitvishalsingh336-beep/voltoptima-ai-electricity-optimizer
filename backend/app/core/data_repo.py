@@ -29,7 +29,9 @@ USER_GOALS_CACHE: Dict[str, Dict[str, Any]] = {}
 
 
 def is_demo_user(user: Dict[str, Any]) -> bool:
-    return bool(user.get("is_demo")) or user.get("token") == "demo-token"
+    """Returns True when operations should stay in local storage (demo sandbox or vlocal User ID session)."""
+    token = str(user.get("token") or "")
+    return bool(user.get("is_demo")) or token == "demo-token" or token.startswith("vlocal.")
 
 
 def fetch_user_household(user: Dict[str, Any]) -> Dict[str, Any]:

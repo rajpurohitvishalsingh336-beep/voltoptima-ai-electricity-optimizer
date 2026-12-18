@@ -1,0 +1,8 @@
+name,category,rated_wattage,daily_usage_hours,quantity,days_used_per_month,duty_cycle,is_inverter
+1.5 Ton 5-Star Inverter AC (Master),air_conditioner,1450,7.5,1,30,0.60,true
+1.0 Ton Inverter AC (Guest Room),air_conditioner,1050,4.5,1,30,0.60,true
+320L Double Door Refrigerator,refrigerator,240,24.0,1,30,0.40,true
+25L Electric Storage Geyser,water_heater,2200,1.2,1,30,1.00,false
+2000W Induction Cooktop,kitchen_appliance,1800,1.5,1,30,0.80,false
+EV Two-Wheeler Charger,ev_charger,750,3.0,1,26,1.00,false
+BLDC Ceiling Fans (All Rooms),ceiling_fan,28,14.0,4,30,1.00,false

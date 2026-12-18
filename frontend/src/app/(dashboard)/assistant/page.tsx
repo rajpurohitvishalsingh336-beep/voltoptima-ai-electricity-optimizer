@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Navbar } from "@/components/navbar";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/toast-provider";
@@ -23,6 +23,115 @@ const INITIAL_GREETING = {
     "Hello! I am your VoltOptima AI Energy Assistant for Andhra Pradesh (APSPDCL / APCPDCL / APEPDCL). I answer questions grounded strictly in your verified electricity bills, registered appliances, ML forecast, and official APERC FY 2026-27 telescopic tariff slabs.",
   ai_engine: "APERC Grounded Energy Assistant",
 };
+
+function renderInlineBold(text: string): React.ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return (
+        <strong key={idx} className="font-bold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+function FormattedMarkdown({ text }: { text: string }) {
+  const lines = text.split("\n");
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i].trim();
+
+    if (!line) {
+      i += 1;
+      continue;
+    }
+
+    // Markdown table block
+    if (line.startsWith("|") && lines[i + 1]?.trim().startsWith("|")) {
+      const tableLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        tableLines.push(lines[i].trim());
+        i += 1;
+      }
+      const parseCells = (row: string) =>
+        row
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim());
+      const headers = parseCells(tableLines[0]);
+      const rows = tableLines
+        .slice(1)
+        .filter((r) => !/^[:\-\s|]+$/.test(r))
+        .map(parseCells);
+
+      blocks.push(
+        <div key={`tbl-${i}`} className="overflow-x-auto my-2 rounded-lg border border-slate-200 bg-white">
+          <table className="w-full text-left text-[11px]">
+            <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700">
+              <tr>
+                {headers.map((h, hi) => (
+                  <th key={hi} className="px-2.5 py-1.5">
+                    {renderInlineBold(h)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((r, ri) => (
+                <tr key={ri}>
+                  {r.map((cell, ci) => (
+                    <td key={ci} className="px-2.5 py-1.5 text-slate-700">
+                      {renderInlineBold(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    if (line.startsWith("### ") || line.startsWith("#### ")) {
+      const clean = line.replace(/^#{3,4}\s+/, "");
+      blocks.push(
+        <h4 key={`h-${i}`} className="font-bold text-sm text-slate-900 pt-1">
+          {renderInlineBold(clean)}
+        </h4>
+      );
+      i += 1;
+      continue;
+    }
+
+    if (line.startsWith("- ") || line.startsWith("* ")) {
+      const listItems: string[] = [];
+      while (i < lines.length && (lines[i].trim().startsWith("- ") || lines[i].trim().startsWith("* "))) {
+        listItems.push(lines[i].trim().slice(2));
+        i += 1;
+      }
+      blocks.push(
+        <ul key={`ul-${i}`} className="list-disc pl-4 space-y-1">
+          {listItems.map((item, li) => (
+            <li key={li}>{renderInlineBold(item)}</li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+
+    blocks.push(<p key={`p-${i}`}>{renderInlineBold(line)}</p>);
+    i += 1;
+  }
+
+  return <div className="space-y-1.5">{blocks}</div>;
+}
 
 export default function AssistantPage() {
   const toast = useToast();
@@ -150,7 +259,11 @@ export default function AssistantPage() {
                       : "bg-slate-100 text-slate-800 rounded-tl-xs"
                   }`}
                 >
-                  <div className="whitespace-pre-wrap">{msg.content}</div>
+                  {msg.role === "user" ? (
+                    <div className="whitespace-pre-wrap">{msg.content}</div>
+                  ) : (
+                    <FormattedMarkdown text={String(msg.content || "")} />
+                  )}
 
                   {msg.evidence_data && (
                     <div className="pt-2 border-t border-slate-200/80 text-[10px] text-slate-500 space-y-0.5">

@@ -8,6 +8,7 @@ import { CheckCircle2 } from "lucide-react";
 
 export default function SettingsPage() {
   const toast = useToast();
+  const [userId, setUserId] = useState("");
   const [email, setEmail] = useState("");
   const [householdName, setHouseholdName] = useState("Primary AP Household");
   const [provider, setProvider] = useState("APSPDCL");
@@ -26,6 +27,7 @@ export default function SettingsPage() {
       try {
         const h = await api.getHousehold();
         if (h) {
+          if (h.user_id) setUserId(h.user_id);
           if (h.email) setEmail(h.email);
           if (h.household_name) setHouseholdName(h.household_name);
           if (h.electricity_provider) setProvider(h.electricity_provider);
@@ -91,13 +93,23 @@ export default function SettingsPage() {
           <div className="py-10 text-center text-xs text-slate-500">Loading household settings...</div>
         ) : (
           <form onSubmit={handleSave} className="space-y-5 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">User ID</label>
+                <input
+                  type="text"
+                  disabled
+                  value={userId || "N/A"}
+                  className="w-full px-3 py-2 bg-slate-50 border rounded-lg font-mono text-slate-700 cursor-not-allowed"
+                />
+              </div>
+
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">Account Email</label>
                 <input
                   type="text"
                   disabled
-                  value={email}
+                  value={email || "Not set (User ID account)"}
                   className="w-full px-3 py-2 bg-slate-50 border rounded-lg text-slate-500 cursor-not-allowed"
                 />
               </div>

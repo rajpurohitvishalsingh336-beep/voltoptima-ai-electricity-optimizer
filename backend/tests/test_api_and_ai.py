@@ -406,3 +406,210 @@ def test_ml_12_month_chronological_holdout_and_seasonal():
     assert seasonal["status"] == "completed"
     assert seasonal["peak_season"] == "Summer (Mar-Jun)"
     assert seasonal["seasonal_swing_percent"] > 50.0
+
+
+def test_csv_missing_invalid_values_and_abnormal_ml_spike():
+    from app.dataset_processing.csv_processor import DatasetProcessor
+
+    # CSV with missing units, negative units, invalid month, and valid rows
+    csv_bytes = (
+        b"bill_year,bill_month,units_consumed,total_amount\n"
+        b"2026,1,180,950\n"
+        b"2026,2,,1000\n"
+        b"2026,3,-50,400\n"
+        b"2026,13,200,1100\n"
+        b"2026,4,210,1150\n"
+    )
+    res = DatasetProcessor.process_consumption_csv(csv_bytes, "edge_cases.csv")
+    assert res["valid"] is True
+    assert res["valid_records_count"] == 2
+    assert res["quarantined_records_count"] == 3
+
+    # Abnormal consumption spike detection
+    bills = [
+        {"bill_month": 1, "bill_year": 2026, "units_consumed": 180.0, "total_amount": 950.0},
+        {"bill_month": 2, "bill_year": 2026, "units_consumed": 185.0, "total_amount": 980.0},
+        {"bill_month": 3, "bill_year": 2026, "units_consumed": 190.0, "total_amount": 1020.0},
+        {"bill_month": 4, "bill_year": 2026, "units_consumed": 175.0, "total_amount": 910.0},
+        {"bill_month": 5, "bill_year": 2026, "units_consumed": 790.0, "total_amount": 6800.0},
+    ]
+    iso = ElectricityMLEngine.detect_consumption_anomalies(bills)
+    assert iso["status"] == "completed"
+    assert iso["anomaly_count"] >= 1
+    assert any(a["units_consumed"] == 790.0 for a in iso["anomalies"])
+
+
+def test_csv_upload_populates_aperc_charges_and_environmental_impact():
+    headers = {"Authorization": "Bearer demo-token"}
+    csv_bytes = (
+        b"bill_year,bill_month,units_consumed,total_amount,discom_name\n"
+        b"2026,5,365,2610,APSPDCL\n"
+        b"2026,6,340,2380,APSPDCL\n"
+        b"2026,7,255,1590,APSPDCL\n"
+    )
+    up = client.post(
+        "/api/v1/datasets/upload-consumption",
+        headers=headers,
+        files={"file": ("sample.csv", csv_bytes, "text/csv")},
+    )
+    assert up.status_code == 200
+    assert up.json()["valid_records_count"] == 3
+
+    bills = client.get("/api/v1/bills", headers=headers).json()
+    july_bill = next(b for b in bills if b["bill_month"] == 7 and b["bill_year"] == 2026)
+    assert july_bill["fixed_charges"] == 65.0
+    assert july_bill["energy_charges"] > 0
+
+    env = client.get("/api/v1/environmental/impact", headers=headers)
+    assert env.status_code == 200
+    assert env.json()["cumulative_units_saved_kwh"] > 0
+    assert env.json()["co2_avoided_kg"] > 0
+
+
+# ------------------------------------------------------------------------------
+# 8. Local User ID Creation, Login & Multi-User Isolation Tests
+# ------------------------------------------------------------------------------
+def test_create_user_and_login_by_user_id_with_isolation():
+    from app.core.local_auth import local_auth_store
+
+    local_auth_store.reset_for_tests()
+
+    # 1. Suggest & check User ID availability
+    sug = client.get("/api/v1/auth/suggest-user-id?prefix=VOLT-AP")
+    assert sug.status_code == 200
+    assert sug.json()["user_id"].startswith("VOLT-AP-")
+
+    chk = client.get("/api/v1/auth/check-user-id?user_id=ravi_ap01")
+    assert chk.status_code == 200
+    assert chk.json()["available"] is True
+
+    # 2. Register User 1 with custom User ID and blank workspace (no auto-login token)
+    reg1 = client.post(
+        "/api/v1/auth/register",
+        json={
+            "user_id": "ravi_ap01",
+            "full_name": "Ravi Kumar",
+            "password": "secretPassword123",
+            "electricity_provider": "APEPDCL",
+            "starter_template": "blank",
+        },
+    )
+    assert reg1.status_code == 201
+    reg1_body = reg1.json()
+    assert reg1_body["user_id"] == "ravi_ap01"
+    assert "access_token" not in reg1_body
+
+    # Duplicate User ID must return 409 Conflict
+    dup = client.post(
+        "/api/v1/auth/register",
+        json={
+            "user_id": "ravi_ap01",
+            "full_name": "Duplicate User",
+            "password": "anotherPassword1",
+        },
+    )
+    assert dup.status_code == 409
+
+    # Wrong password rejected with 401
+    bad_login = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": "ravi_ap01", "password": "wrong-password"},
+    )
+    assert bad_login.status_code == 401
+
+    # 3. Sign in explicitly using User ID
+    login1 = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": "ravi_ap01", "password": "secretPassword123"},
+    )
+    assert login1.status_code == 200
+    token1 = login1.json()["access_token"]
+    assert token1.startswith("vlocal.")
+
+    # Tampered vlocal token must be rejected with 401
+    tampered = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {token1}tampered"},
+    )
+    assert tampered.status_code == 401
+
+    # Valid /auth/me & empty isolated bills workspace for User 1
+    me1 = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token1}"})
+    assert me1.status_code == 200
+    assert me1.json()["user_id"] == "ravi_ap01"
+    assert me1.json()["electricity_provider"] == "APEPDCL"
+
+    bills1 = client.get("/api/v1/bills", headers={"Authorization": f"Bearer {token1}"})
+    assert bills1.status_code == 200
+    assert bills1.json() == []
+
+    # 4. Register User 2 with auto-generated ID and sample pack -> isolated from User 1
+    reg2 = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Sita Devi",
+            "password": "sitaPassword123",
+            "electricity_provider": "APCPDCL",
+            "starter_template": "ap_sample",
+        },
+    )
+    assert reg2.status_code == 201
+    uid2 = reg2.json()["user_id"]
+    assert uid2.startswith("VOLT-AP-")
+
+    login2 = client.post(
+        "/api/v1/auth/login",
+        json={"identifier": uid2, "password": "sitaPassword123"},
+    )
+    assert login2.status_code == 200
+    token2 = login2.json()["access_token"]
+
+    bills2 = client.get("/api/v1/bills", headers={"Authorization": f"Bearer {token2}"}).json()
+    expected_count = len(bills2)
+    assert expected_count >= 4
+    # User 1 still has 0 bills and cannot delete User 2's bill
+    del_attempt = client.delete(
+        f"/api/v1/bills/{bills2[0]['id']}",
+        headers={"Authorization": f"Bearer {token1}"},
+    )
+    assert del_attempt.status_code == 200
+    assert len(client.get("/api/v1/bills", headers={"Authorization": f"Bearer {token2}"}).json()) == expected_count
+
+
+def test_bundled_project_sample_datasets_validate_cleanly():
+    from pathlib import Path
+    from app.dataset_processing.csv_processor import DatasetProcessor
+
+    sample_dir = Path(__file__).resolve().parents[2] / "sample_data"
+    consumption_files = [
+        ("ap_household_consumption.csv", 12),
+        ("apcpdcl_high_load_anomaly_2025_2026.csv", 18),
+        ("apepdcl_budget_household_2026.csv", 12),
+    ]
+    for fname, expected_rows in consumption_files:
+        raw = (sample_dir / fname).read_bytes()
+        res = DatasetProcessor.process_consumption_csv(raw, fname)
+        assert res["valid"] is True
+        assert res["valid_records_count"] == expected_rows
+        assert res["quarantined_records_count"] == 0
+        assert res["data_quality_report"]["completeness_score"] == 100.0
+
+    # Confirm the 18-month high-load APCPDCL dataset triggers ML holdout & detects the 685 kWh spike
+    apcpdcl_records = DatasetProcessor.process_consumption_csv(
+        (sample_dir / "apcpdcl_high_load_anomaly_2025_2026.csv").read_bytes(),
+        "apcpdcl_high_load_anomaly_2025_2026.csv",
+    )["records"]
+    rf = ElectricityMLEngine.train_and_forecast_random_forest(apcpdcl_records, [])
+    assert rf["is_ml_trained"] is True
+    assert rf["evaluation_mode"] == "out_of_sample_chronological_holdout"
+    iso = ElectricityMLEngine.detect_consumption_anomalies(apcpdcl_records)
+    assert iso["anomaly_count"] >= 1
+    assert any(a["units_consumed"] == 685.0 for a in iso["anomalies"])
+
+    for app_fname, expected_apps in [
+        ("ap_household_appliances.csv", 5),
+        ("ap_high_load_villa_appliances.csv", 7),
+    ]:
+        res = DatasetProcessor.process_appliance_csv((sample_dir / app_fname).read_bytes(), app_fname)
+        assert res["valid"] is True
+        assert res["total_appliances"] == expected_apps

@@ -4,6 +4,13 @@
 .env.*.local
 backend/.env
 frontend/.env.local
+backend/.local_users.json
+backend/.local_auth_secret
+backend/.local_data.json
+.netlify
+frontend/.netlify
+.railway
+backend/.railway
 
 # Python
 __pycache__/

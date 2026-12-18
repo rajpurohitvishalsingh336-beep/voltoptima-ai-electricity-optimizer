@@ -1,0 +1,6 @@
+name,category,rated_wattage,daily_usage_hours,quantity,days_used_per_month,duty_cycle,is_inverter
+1.5 Ton Split Inverter AC,air_conditioner,1450,6.0,1,30,0.60,true
+260L Frost-Free Refrigerator,refrigerator,210,24.0,1,30,0.40,true
+BLDC Ceiling Fans (Bedroom & Hall),ceiling_fan,28,14.0,3,30,1.00,false
+15L Electric Storage Geyser,water_heater,2000,1.0,1,30,1.00,false
+LED Tube Lights,lighting,18,8.0,4,30,1.00,false

@@ -15,18 +15,69 @@ export default function DashboardLayout({
   const [loading, setLoading] = useState(true);
   const [userEmail, setUserEmail] = useState<string | undefined>();
   const [userName, setUserName] = useState<string | undefined>();
+  const [userId, setUserId] = useState<string | undefined>();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
+    const API_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_API_URL || "http://localhost:8000/api/v1";
+
     async function checkAuth() {
+      // 1. Local User ID Session (`vlocal.`)
+      if (typeof window !== "undefined") {
+        const localToken = localStorage.getItem("volt_auth_token");
+        if (localToken && localToken.startsWith("vlocal.")) {
+          try {
+            const res = await fetch(`${API_BASE_URL}/auth/me`, {
+              headers: { Authorization: `Bearer ${localToken}` },
+            });
+            if (res.ok) {
+              const me = await res.json();
+              const uid = me.user_id || localStorage.getItem("volt_user_id") || "User";
+              const name = me.full_name || uid;
+              const email = me.email || "";
+              setUserId(uid);
+              setUserName(name);
+              setUserEmail(email || `${me.electricity_provider || "APSPDCL"} Household`);
+              localStorage.setItem("volt_user_id", uid);
+              localStorage.setItem("volt_user_name", name);
+              localStorage.setItem("volt_user_email", email || "");
+              if (me.electricity_provider) {
+                localStorage.setItem("volt_user_provider", me.electricity_provider);
+              }
+              localStorage.setItem("volt_guest_session", "false");
+              setLoading(false);
+              return;
+            }
+            // Expired or invalid local token -> clear it and redirect to /login
+            localStorage.removeItem("volt_auth_token");
+            localStorage.removeItem("volt_auth_mode");
+          } catch {
+            // Backend unreachable temporarily: preserve explicit local user metadata if present
+            const uid = localStorage.getItem("volt_user_id");
+            const name = localStorage.getItem("volt_user_name");
+            if (uid) {
+              setUserId(uid);
+              setUserName(name || uid);
+              setUserEmail(localStorage.getItem("volt_user_email") || "AP User ID Account");
+              setLoading(false);
+              return;
+            }
+          }
+        }
+      }
+
+      // 2. Supabase Cloud Session
       try {
         const { data } = await supabase.auth.getSession();
         if (data?.session?.user?.email) {
           const email = data.session.user.email;
           const name = data.session.user.user_metadata?.full_name || email.split("@")[0];
+          const uid = data.session.user.user_metadata?.user_id || data.session.user.id;
+          setUserId(uid);
           setUserEmail(email);
           setUserName(name);
           if (typeof window !== "undefined") {
+            localStorage.setItem("volt_user_id", uid);
             localStorage.setItem("volt_user_email", email);
             localStorage.setItem("volt_user_name", name);
             localStorage.setItem("volt_guest_session", "false");
@@ -36,7 +87,9 @@ export default function DashboardLayout({
         }
       } catch {}
 
+      // 3. Controlled AP Demo Sandbox Session
       if (typeof window !== "undefined" && localStorage.getItem("volt_guest_session") === "true") {
+        setUserId("DEMO-AP-001");
         setUserEmail("demo.consumer@electricity-ai.org");
         setUserName("AP Demo Consumer");
         setLoading(false);
@@ -64,6 +117,7 @@ export default function DashboardLayout({
       <Sidebar
         userEmail={userEmail}
         userName={userName}
+        userId={userId}
         mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
       />

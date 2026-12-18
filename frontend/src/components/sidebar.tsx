@@ -43,11 +43,13 @@ const navItems = [
 export function Sidebar({
   userEmail,
   userName,
+  userId,
   mobileOpen = false,
   onClose,
 }: {
   userEmail?: string;
   userName?: string;
+  userId?: string;
   mobileOpen?: boolean;
   onClose?: () => void;
 }) {
@@ -141,6 +143,11 @@ export function Sidebar({
               <p className="text-xs font-bold text-white truncate">
                 {userName || userEmail || "Consumer Account"}
               </p>
+              {userId && (
+                <p className="text-[10px] font-mono text-emerald-300 truncate">
+                  ID: {userId}
+                </p>
+              )}
               <p className="text-[10px] text-emerald-400 font-medium truncate">
                 {userEmail || "AP Domestic Account"}
               </p>

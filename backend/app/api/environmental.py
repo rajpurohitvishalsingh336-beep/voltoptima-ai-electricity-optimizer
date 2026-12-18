@@ -20,11 +20,12 @@ async def get_user_environmental_impact(user: dict = Depends(get_current_user)):
 
     cumulative_units_saved = 0.0
     if len(bills) >= 2:
-        baseline = float(bills[0].get("units_consumed", 0.0))
+        prev_units = float(bills[0].get("units_consumed", 0.0))
         for b in bills[1:]:
             curr = float(b.get("units_consumed", 0.0))
-            if curr < baseline:
-                cumulative_units_saved += baseline - curr
+            if curr < prev_units:
+                cumulative_units_saved += prev_units - curr
+            prev_units = curr
 
     impact = EnvironmentalCalculator.calculate_impact(
         cumulative_units_saved, grid_emission_factor=grid_factor

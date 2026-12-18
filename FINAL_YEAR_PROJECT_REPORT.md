@@ -87,21 +87,22 @@ VoltOptima uses 21 PostgreSQL tables and 1 privacy-safe community view across th
 ---
 
 ### 9. RESULTS & EVALUATION
-- **Automated Backend Suite (`pytest -v`):** **30/30 tests PASSED** in `6.85s` covering APERC telescopic tariff math (`150 U = ₹668.50`, `450 U` energy charges = `₹3035.75`), reconciliation, service number masking (`10234567890 -> 1023****890`), all 6 DSA modules, Scikit-learn ML models, honest insufficient-data handling, JWT spoofing rejection (`401`), file magic-byte validation, mocked OpenAI Responses API chat (`POST /api/chat`), and mocked Vision OCR (`POST /api/v1/bills/upload`).
-- **Frontend Production Build (`npx tsc --noEmit` & `npm run build`):** **0 TypeScript errors**; **21/21 Next.js App Router pages** compiled cleanly.
+- **Automated Backend Suite (`pytest -v`):** **36/36 tests PASSED** in `35.65s` covering APERC telescopic tariff math (`150 U = ₹668.50`, `450 U` energy charges = `₹3035.75`), reconciliation, service number masking (`10234567890 -> 1023****890`), all 6 DSA modules, Scikit-learn ML models, honest insufficient-data handling, CSV edge-case & APERC charge validation, JWT spoofing rejection (`401`), file magic-byte validation, mocked OpenAI Responses API chat (`POST /api/chat`), and mocked Vision OCR (`POST /api/v1/bills/upload`).
+- **Frontend Production Build (`npm run lint` & `npm run build`):** **0 TypeScript errors**; **21/21 Next.js App Router pages** compiled cleanly.
+- **Live Localhost E2E & Sample Data (`sample_data/`):** Verified end-to-end with `sample_ap_bill.pdf` and 12-month `ap_household_consumption.csv` across all 14 dashboard routes with zero console or network errors.
 
 ---
 
-### 10. APPLICATION SCREENSHOTS CHECKLIST (FOR FINAL VIVA SUBMISSION)
-Capture live screenshots from `http://localhost:3000` after starting backend + frontend:
-1. Landing & Login / AP Demo Sandbox screen
-2. Optimization Console Dashboard (KPIs, Multi-Tier DSA Plans, 8 Interactive Charts)
-3. Bill Upload & OCR Verification Form (`PyMuPDF` / Vision OCR + APERC Audit)
-4. AI Bill Intelligence & Slab-by-Slab Breakdown
-5. Appliances Inventory & Meter Reconciliation
-6. ML Analyzer & DSA Suite (`/predictions`)
-7. AI Energy Assistant (`/assistant`)
-8. Interactive Savings Simulator & Printable Engineering Report
+### 10. CAPTURED VERIFICATION SCREENSHOTS
+Verified UI screenshots captured from the running production build (`http://localhost:3000`):
+1. Dashboard Overview & Multi-Tier Optimization Console: [`docs/screenshots/dashboard_verified.png`](./docs/screenshots/dashboard_verified.png)
+2. Grounded AI Energy Assistant (`/assistant`): [`docs/screenshots/assistant_verified.png`](./docs/screenshots/assistant_verified.png)
+
+Additional demo views (for final printed viva slides, optional):
+- Bill Upload & OCR Verification Form (`/upload` & `/bill-intelligence`)
+- Appliances Inventory & Meter Reconciliation (`/appliances`)
+- ML Analyzer & DSA Suite (`/predictions`)
+- Interactive Savings Simulator (`/simulator`) & Printable Report (`/reports`)
 
 ---
 

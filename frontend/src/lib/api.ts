@@ -3,6 +3,13 @@ import { supabase } from "./supabase/client";
 const API_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_API_URL || "http://localhost:8000/api/v1";
 
 async function getBearerToken(): Promise<string | undefined> {
+  if (typeof window !== "undefined") {
+    const localToken = localStorage.getItem("volt_auth_token");
+    if (localToken && localToken.startsWith("vlocal.")) {
+      return localToken;
+    }
+  }
+
   try {
     const { data } = await supabase.auth.getSession();
     if (data.session?.access_token) {

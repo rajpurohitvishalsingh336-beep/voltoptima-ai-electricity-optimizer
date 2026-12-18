@@ -10,11 +10,62 @@ import {
   ArrowRight,
   CheckCircle2,
   Database,
+  Download,
   FileSpreadsheet,
   FileText,
+  Sparkles,
   UploadCloud,
 } from "lucide-react";
 import Link from "next/link";
+
+const CONSUMPTION_PRESET_DATASETS = [
+  {
+    id: "apspdcl_standard",
+    title: "1. APSPDCL 12-Month Household (2026)",
+    badge: "12 Months • 165–365 kWh",
+    description:
+      "Standard 2–3 BHK Vijayawada seasonal curve with Summer cooling peak (May 365 kWh) and Winter baseline (165 kWh).",
+    filename: "ap_household_consumption.csv",
+    url: "/sample_data/ap_household_consumption.csv",
+  },
+  {
+    id: "apcpdcl_anomaly",
+    title: "2. APCPDCL 18-Month High-Load & Anomaly",
+    badge: "18 Months • 220–685 kWh",
+    description:
+      "High-load Guntur residence (Jul 2025–Dec 2026) with an Aug 2026 spike (685 kWh) to test Isolation Forest anomaly detection & ML holdout.",
+    filename: "apcpdcl_high_load_anomaly_2025_2026.csv",
+    url: "/sample_data/apcpdcl_high_load_anomaly_2025_2026.csv",
+  },
+  {
+    id: "apepdcl_budget",
+    title: "3. APEPDCL 12-Month Compact Budget Home",
+    badge: "12 Months • 95–205 kWh",
+    description:
+      "Visakhapatnam compact home mostly within APERC Slabs 1–4 (₹1.90–₹6.00/kWh) for low-to-mid slab optimization.",
+    filename: "apepdcl_budget_household_2026.csv",
+    url: "/sample_data/apepdcl_budget_household_2026.csv",
+  },
+];
+
+const APPLIANCE_PRESET_DATASETS = [
+  {
+    id: "ap_standard_apps",
+    title: "1. Standard AP Household Appliances (5 Devices)",
+    badge: "~355 kWh/mo",
+    description: "1.5T Inverter AC, 260L Refrigerator, 3 BLDC Fans, 15L Geyser, LED Lights.",
+    filename: "ap_household_appliances.csv",
+    url: "/sample_data/ap_household_appliances.csv",
+  },
+  {
+    id: "ap_villa_apps",
+    title: "2. High-Load AP Villa Appliances (7 Devices)",
+    badge: "Dual AC + EV",
+    description: "Dual Inverter ACs, 320L Refrigerator, 25L Geyser, Induction Cooktop, EV Charger, Fans.",
+    filename: "ap_high_load_villa_appliances.csv",
+    url: "/sample_data/ap_high_load_villa_appliances.csv",
+  },
+];
 
 export default function UploadPage() {
   const toast = useToast();
@@ -118,9 +169,7 @@ export default function UploadPage() {
     }
   };
 
-  const handleConsumptionCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processConsumptionFile = async (file: File) => {
     setLoading(true);
     setMessage(null);
     setConsumptionReport(null);
@@ -140,9 +189,29 @@ export default function UploadPage() {
     }
   };
 
-  const handleApplianceCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleConsumptionCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    await processConsumptionFile(file);
+  };
+
+  const handleLoadConsumptionPreset = async (preset: (typeof CONSUMPTION_PRESET_DATASETS)[number]) => {
+    setLoading(true);
+    try {
+      const resp = await fetch(preset.url);
+      if (!resp.ok) throw new Error(`Could not load ${preset.filename}`);
+      const blob = await resp.blob();
+      const file = new File([blob], preset.filename, { type: "text/csv" });
+      await processConsumptionFile(file);
+    } catch (err: any) {
+      const msg = err?.message || "Failed to load preset dataset";
+      setMessage({ type: "error", text: msg });
+      toast.error(msg);
+      setLoading(false);
+    }
+  };
+
+  const processApplianceFile = async (file: File) => {
     setLoading(true);
     setMessage(null);
     setApplianceReport(null);
@@ -158,6 +227,28 @@ export default function UploadPage() {
       setMessage({ type: "error", text: msg });
       toast.error(msg);
     } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleApplianceCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processApplianceFile(file);
+  };
+
+  const handleLoadAppliancePreset = async (preset: (typeof APPLIANCE_PRESET_DATASETS)[number]) => {
+    setLoading(true);
+    try {
+      const resp = await fetch(preset.url);
+      if (!resp.ok) throw new Error(`Could not load ${preset.filename}`);
+      const blob = await resp.blob();
+      const file = new File([blob], preset.filename, { type: "text/csv" });
+      await processApplianceFile(file);
+    } catch (err: any) {
+      const msg = err?.message || "Failed to load appliance preset dataset";
+      setMessage({ type: "error", text: msg });
+      toast.error(msg);
       setLoading(false);
     }
   };
@@ -446,6 +537,56 @@ export default function UploadPage() {
             </label>
           </div>
 
+          {/* Built-in Ready-to-Use Consumption Datasets */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <div>
+                <h4 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-emerald-600" />
+                  <span>Built-In Project Consumption Datasets (APERC FY 2026-27)</span>
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Import any of these 3 pre-built AP household datasets directly into your account or download the CSV file.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {CONSUMPTION_PRESET_DATASETS.map((ds) => (
+                <div
+                  key={ds.id}
+                  className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1.5">
+                    <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                      {ds.badge}
+                    </span>
+                    <h5 className="font-bold text-xs text-slate-900">{ds.title}</h5>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">{ds.description}</p>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => handleLoadConsumptionPreset(ds)}
+                      className="flex-1 py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px] transition-colors disabled:opacity-50"
+                    >
+                      Load into Account
+                    </button>
+                    <a
+                      href={ds.url}
+                      download={ds.filename}
+                      className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-semibold text-[11px]"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>CSV</span>
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {consumptionReport && (
             <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -537,6 +678,53 @@ export default function UploadPage() {
                 disabled={loading}
               />
             </label>
+          </div>
+
+          {/* Built-in Ready-to-Use Appliance Datasets */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">
+            <div>
+              <h4 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-emerald-600" />
+                <span>Built-In Project Appliance Datasets</span>
+              </h4>
+              <p className="text-xs text-slate-500">
+                Quick-import a complete Andhra Pradesh household appliance profile or download the CSV template.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {APPLIANCE_PRESET_DATASETS.map((ds) => (
+                <div
+                  key={ds.id}
+                  className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                      {ds.badge}
+                    </span>
+                    <h5 className="font-bold text-xs text-slate-900">{ds.title}</h5>
+                    <p className="text-[11px] text-slate-600">{ds.description}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => handleLoadAppliancePreset(ds)}
+                      className="flex-1 py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px] transition-colors disabled:opacity-50"
+                    >
+                      Import Appliances
+                    </button>
+                    <a
+                      href={ds.url}
+                      download={ds.filename}
+                      className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-semibold text-[11px]"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>CSV</span>
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
           {applianceReport && (

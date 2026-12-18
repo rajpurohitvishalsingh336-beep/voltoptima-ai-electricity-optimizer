@@ -10,6 +10,7 @@ from app.schemas.simulator import ChatQueryRequest
 # Import API Routers
 from app.api.analytics import router as analytics_router
 from app.api.appliances import router as appliances_router
+from app.api.auth import router as auth_router
 from app.api.bills import router as bills_router
 from app.api.chat import _handle_chat_request, router as chat_router
 from app.api.community import router as community_router
@@ -34,6 +35,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.BACKEND_CORS_ORIGINS,
+    allow_origin_regex=r"https://.*\.(netlify\.app|vercel\.app|onrender\.com)",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -41,6 +43,7 @@ app.add_middleware(
 
 # Register Sub-routers under /api/v1
 api_prefix = settings.API_V1_STR
+app.include_router(auth_router, prefix=api_prefix)
 app.include_router(bills_router, prefix=api_prefix)
 app.include_router(appliances_router, prefix=api_prefix)
 app.include_router(datasets_router, prefix=api_prefix)

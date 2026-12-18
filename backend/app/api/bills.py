@@ -409,7 +409,7 @@ async def update_bill(
         except Exception:
             pass
     else:
-        updated = storage_fallback.update_record("electricity_bills", bill_id, updates)
+        updated = storage_fallback.update_record("electricity_bills", bill_id, updates, user_id=user["id"])
 
     if not updated:
         raise HTTPException(status_code=404, detail="Bill not found")
@@ -482,5 +482,5 @@ async def delete_bill(bill_id: str, user: dict = Depends(get_current_user)):
         except Exception:
             pass
     else:
-        storage_fallback.delete_record("electricity_bills", bill_id)
+        storage_fallback.delete_record("electricity_bills", bill_id, user_id=user["id"])
     return {"status": "deleted", "id": bill_id}

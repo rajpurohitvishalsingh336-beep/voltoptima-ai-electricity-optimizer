@@ -13,13 +13,13 @@ cd backend
 $env:PYTHONPATH = "."
 pytest -v
 ```
-**Observed Outcome:** **34 passed in 33.11s** (0 failures, 0 skipped).
+**Observed Outcome:** **36 passed in 35.65s** (0 failures, 0 skipped).
 
 | Suite | Tests | Scope Covered | Status |
 |---|---:|---|---|
 | `tests/test_calculations.py` | 7 | APERC FY 2026-27 slabs (150 U & 450 U), bill-appliance reconciliation, consumer service number masking, math consistency checks, CEA CO₂ metrics, ML forecaster | **7/7 PASSED** |
 | `tests/test_dsa_and_ml.py` | 12 | Merge Sort, Heap Sort, Greedy Optimizer, Bounded DP Knapsack, Max-Heap Priority Queue, Chained Hash Map, DAG Topological Sort, OLS Linear Regression, Random Forest Regressor, Isolation Forest, K-Means Clustering, CSV Processor, Plan Generator | **12/12 PASSED** |
-| `tests/test_api_and_ai.py` | 15 | `/health` & `/`, JWT auth rejection (`household:` spoof & malformed tokens -> 401), isolated demo sandbox, multi-user JWT/RLS isolation, PII stripping (`sanitize_data`), mocked `POST /api/chat` OpenAI Responses API (`client.responses.create`), timeout/rate-limit/auth/connection error handling, empty-query validation (`422`), file upload extension/magic-byte validation & mocked Vision OCR, PDF text extraction parsing, AI bill intelligence & AI recommendations, honest ML behavior (`insufficient_data`, `eval_mae=None`), 12-month chronological holdout ML & seasonal validation, and all core dashboard/simulator/report/household API endpoints | **15/15 PASSED** |
+| `tests/test_api_and_ai.py` | 17 | `/health` & `/`, JWT auth rejection (`household:` spoof & malformed tokens -> 401), isolated demo sandbox, multi-user JWT/RLS isolation, PII stripping (`sanitize_data`), mocked `POST /api/chat` OpenAI Responses API (`client.responses.create`), timeout/rate-limit/auth/connection error handling, empty-query validation (`422`), file upload extension/magic-byte validation & mocked Vision OCR, PDF text extraction parsing, AI bill intelligence & AI recommendations, honest ML behavior (`insufficient_data`, `eval_mae=None`), 12-month chronological holdout ML & seasonal validation, CSV missing/invalid row rejection & abnormal spike detection, CSV APERC charges persistence + environmental MoM CO₂ savings, and all core dashboard/simulator/report/household API endpoints | **17/17 PASSED** |
 
 ---
 
@@ -32,15 +32,23 @@ npx tsc --noEmit
 npm run build
 ```
 **Observed Outcome:**
-- `npx tsc --noEmit`: Exited with code `0` (0 errors).
-- `npm run build`: Exited with code `0`, `✓ Compiled successfully in 4.1s`, `✓ Generating static pages (21/21)`.
+- `npm run lint` (`tsc --noEmit`): Exited with code `0` (0 errors).
+- `npm run build` (`next build`): Exited with code `0`, `✓ Compiled successfully in 23.2s`, `✓ Generating static pages (21/21)`.
 
 ---
 
-## 3. End-to-End Local Runtime Verification (`uvicorn` + `next start`)
+## 3. End-to-End Local Runtime & Browser Verification (`uvicorn` + `next start`)
 
-Executed against live local servers (`http://127.0.0.1:8000` and `http://127.0.0.1:3000`):
+Executed against live local servers (`http://127.0.0.1:8000` and `http://localhost:3000`):
 - **Frontend Routes (18/18 HTTP 200):** `/`, `/login`, `/register`, `/forgot-password`, `/dashboard`, `/upload`, `/bill-intelligence`, `/appliances`, `/optimization-goals`, `/predictions`, `/simulator`, `/recommendations`, `/assistant`, `/bills`, `/reports`, `/community`, `/environmental`, `/settings`.
+- **Browser UI E2E Run #1 & Run #2 (Zero console errors, zero failed network requests):**
+  - **PDF Bill Upload (`sample_data/sample_ap_bill.pdf`):** Identified `APEPDCL`, masked consumer number `1045****543`, extracted `250` kWh and `₹1,378.25` at `100%` confidence, saved to session.
+  - **CSV Dataset Upload (`sample_data/ap_household_consumption.csv`):** Validated and persisted `12/12` monthly records (`100%` completeness, `0` duplicates removed).
+  - **Verified Bug Fixes Across Live UI:**
+    1. `/bills`: All 12 imported months render valid APERC Fixed, Energy, and Total `₹` amounts (`hasNaN: false`; e.g., `7/2026` shows `255 kWh | ₹65.00 | ₹1,279.50 | ₹1,590.00`).
+    2. `/environmental`: Cumulative month-over-month conservation across 12 billing cycles renders `195 kWh` saved and `159.9 kg CO₂e` avoided (`7.34 Trees`, `107.25 kg` thermal coal avoided, `940.6 km` passenger vehicle offset).
+    3. `/assistant`: Renders `FormattedMarkdown` (`<h3>`, `<ul>`, `<strong>`) with zero raw `###` or `**` markdown tokens (`Bill Change Analysis (APSPDCL)`).
+  - **Verified Screenshots:** `docs/screenshots/dashboard_verified.png` and `docs/screenshots/assistant_verified.png`.
 - **CORS Preflight (`OPTIONS /api/chat` with `Origin: http://localhost:3000`):** HTTP 200 with `Access-Control-Allow-Origin: http://localhost:3000`.
 - **Backend User Journey (`Bearer demo-token`):**
   1. `GET /health` -> 200
