@@ -1,0 +1,11 @@
+.env
+.env.*
+.local_users.json
+.local_auth_secret
+.local_data.json
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
+.railway/
