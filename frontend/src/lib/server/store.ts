@@ -49,10 +49,34 @@ const USER_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9_.-]{2,31}$/;
 
 const globalForStore = globalThis as typeof globalThis & {
   __voltMemKV?: Map<string, any>;
+  __voltBlobsDisabledUntil?: number;
 };
 const memKV = (globalForStore.__voltMemKV ??= new Map<string, any>());
 
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Operation timed out after ${ms}ms`)), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function sanitizeBlobKey(key: string): string {
+  return key.replace(/:/g, "_");
+}
+
 function getBlobStore() {
+  if (globalForStore.__voltBlobsDisabledUntil && Date.now() < globalForStore.__voltBlobsDisabledUntil) {
+    return null;
+  }
   try {
     return getStore("voltoptima-state-v1");
   } catch {
@@ -60,24 +84,58 @@ function getBlobStore() {
   }
 }
 
+export async function probeBlobsStatus(): Promise<{
+  has_context: boolean;
+  ok: boolean;
+  latency_ms: number;
+  error?: string;
+}> {
+  const t0 = Date.now();
+  const hasContext = Boolean(
+    (globalThis as any).netlifyBlobsContext || process.env.NETLIFY_BLOBS_CONTEXT
+  );
+  try {
+    const store = getStore("voltoptima-state-v1");
+    await withTimeout(store.get("health_probe", { type: "text" }), 2000);
+    return { has_context: hasContext, ok: true, latency_ms: Date.now() - t0 };
+  } catch (err: any) {
+    return {
+      has_context: hasContext,
+      ok: false,
+      latency_ms: Date.now() - t0,
+      error: err?.message || "Blobs probe failed",
+    };
+  }
+}
+
 async function kvGet<T>(key: string, fallback: T): Promise<T> {
+  const cleanKey = sanitizeBlobKey(key);
   const store = getBlobStore();
   if (store) {
     try {
-      const val = await store.get(key, { type: "json" });
-      if (val !== null && val !== undefined) return val as T;
-    } catch {}
+      const val = await withTimeout(store.get(cleanKey, { type: "json" }), 1800);
+      if (val !== null && val !== undefined) {
+        memKV.set(cleanKey, val);
+        return val as T;
+      }
+    } catch {
+      // Back off Blobs for 60s on timeout/network failure so subsequent API calls return in <5ms
+      globalForStore.__voltBlobsDisabledUntil = Date.now() + 60_000;
+    }
   }
-  return memKV.has(key) ? (memKV.get(key) as T) : fallback;
+  return memKV.has(cleanKey) ? (memKV.get(cleanKey) as T) : fallback;
 }
 
 async function kvSet<T>(key: string, value: T): Promise<void> {
-  memKV.set(key, value);
+  const cleanKey = sanitizeBlobKey(key);
+  memKV.set(cleanKey, value);
   const store = getBlobStore();
   if (store) {
     try {
-      await store.setJSON(key, value);
-    } catch {}
+      await withTimeout(store.setJSON(cleanKey, value), 1800);
+    } catch {
+      globalForStore.__voltBlobsDisabledUntil = Date.now() + 60_000;
+    }
   }
 }
 

@@ -5,6 +5,7 @@ import {
   checkUserIdAvailability,
   createLocalUser,
   getWorkspace,
+  probeBlobsStatus,
   resolveAuthUser,
   saveWorkspace,
   suggestUniqueUserId,
@@ -54,6 +55,16 @@ async function handleRequest(
   const url = new URL(req.url);
 
   try {
+    if (subPath === "/health" && method === "GET") {
+      const blobs = await probeBlobsStatus();
+      return json({
+        status: "healthy",
+        service: "VoltOptima - AI Electricity Consumption Optimizer (Serverless)",
+        version: "1.1.0",
+        blobs,
+      });
+    }
+
     // -------------------------------------------------------------------------
     // Public Auth Endpoints (/api/v1/auth/*)
     // -------------------------------------------------------------------------
@@ -696,16 +707,33 @@ async function handleRequest(
         appliance_analysis: {
           status: ws.appliances.length ? "completed" : "no_appliances",
           top_consumer: ranked[0] || null,
-          appliances: ranked.map((a) => ({
-            ...a,
-            attributed_monthly_cost_inr:
-              Math.round((billCalc.energy_charges * (Number(a.estimated_monthly_kwh || 0) / totalAppKwh)) * 100) / 100,
-          })),
+          appliances: ranked.map((a) => {
+            const sharePct =
+              Math.round((Number(a.estimated_monthly_kwh || 0) / totalAppKwh) * 1000) / 10;
+            const attrCost =
+              Math.round(
+                (billCalc.energy_charges * (Number(a.estimated_monthly_kwh || 0) / totalAppKwh)) *
+                  100
+              ) / 100;
+            return {
+              ...a,
+              appliance_share_percent: sharePct,
+              attributed_energy_cost: attrCost,
+              attributed_monthly_cost_inr: attrCost,
+            };
+          }),
         },
         dsa_merge_sort_ranking: ranked,
         dsa_heap_sort_ranking: ranked,
         dsa_dynamic_programming: {
-          budget_kwh: Math.round((Math.max(latestUnits, 30) / 30) * 100) / 100,
+          max_daily_budget_kwh: Math.round((Math.max(latestUnits, 30) / 30) * 100) / 100,
+          total_allocated_daily_kwh:
+            Math.round(
+              ranked
+                .slice(0, 4)
+                .reduce((s, a) => s + Number(a.estimated_daily_kwh || 0), 0) * 100
+            ) / 100,
+          total_utility_score: ranked.slice(0, 4).length * 24,
           selected_schedule: ranked.slice(0, 3).map((a) => ({
             name: a.name,
             hours: a.daily_usage_hours,
@@ -713,7 +741,9 @@ async function handleRequest(
           })),
         },
         dsa_graph_scheduling: {
-          topological_sequence: ranked.map((a) => a.name),
+          topological_sequence: {
+            scheduling_order: ranked.map((a) => a.name),
+          },
           peak_load_conflicts:
             ws.appliances.filter((a) => Number(a.rated_wattage || 0) >= 1200).length >= 2
               ? [

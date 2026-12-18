@@ -319,49 +319,75 @@ export function detectAnomalies(bills: Record<string, any>[]) {
   return {
     status: "completed",
     anomaly_count: anomalies.length,
+    total_records_analyzed: ordered.length,
     anomalies,
   };
 }
 
 export function analyzeSeasonal(bills: Record<string, any>[]) {
   if (!bills.length) {
-    return { status: "insufficient_data", message: "Upload monthly bills for seasonal breakdown." };
+    return {
+      status: "insufficient_data",
+      message: "Upload monthly bills for seasonal breakdown.",
+      seasons: [],
+    };
   }
-  const buckets: Record<string, number[]> = {
-    "Summer (Mar-Jun)": [],
-    "Monsoon (Jul-Oct)": [],
-    "Winter (Nov-Feb)": [],
+  const buckets: Record<string, { units: number[]; amounts: number[] }> = {
+    "Summer (Mar-Jun)": { units: [], amounts: [] },
+    "Monsoon (Jul-Oct)": { units: [], amounts: [] },
+    "Winter (Nov-Feb)": { units: [], amounts: [] },
   };
   for (const b of bills) {
     const m = Number(b.bill_month || 1);
     const u = Number(b.units_consumed || 0);
-    if (m >= 3 && m <= 6) buckets["Summer (Mar-Jun)"].push(u);
-    else if (m >= 7 && m <= 10) buckets["Monsoon (Jul-Oct)"].push(u);
-    else buckets["Winter (Nov-Feb)"].push(u);
+    const amt = Number(b.total_amount || 0);
+    if (m >= 3 && m <= 6) {
+      buckets["Summer (Mar-Jun)"].units.push(u);
+      buckets["Summer (Mar-Jun)"].amounts.push(amt);
+    } else if (m >= 7 && m <= 10) {
+      buckets["Monsoon (Jul-Oct)"].units.push(u);
+      buckets["Monsoon (Jul-Oct)"].amounts.push(amt);
+    } else {
+      buckets["Winter (Nov-Feb)"].units.push(u);
+      buckets["Winter (Nov-Feb)"].amounts.push(amt);
+    }
   }
-  const breakdown: Record<string, { average_kwh: number; months_recorded: number }> = {};
+  const seasonsArr: Array<{
+    season: string;
+    bills_count: number;
+    avg_units_kwh: number;
+    avg_bill_inr: number;
+  }> = [];
   let peakSeason = "";
   let peakAvg = -1;
   let lowAvg = Infinity;
 
-  for (const [season, vals] of Object.entries(buckets)) {
-    const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
-    breakdown[season] = {
-      average_kwh: Math.round(avg * 10) / 10,
-      months_recorded: vals.length,
-    };
-    if (vals.length && avg > peakAvg) {
-      peakAvg = avg;
+  for (const [season, data] of Object.entries(buckets)) {
+    const cnt = data.units.length;
+    const avgU = cnt ? data.units.reduce((a, b) => a + b, 0) / cnt : 0;
+    const avgAmt = cnt ? data.amounts.reduce((a, b) => a + b, 0) / cnt : 0;
+    seasonsArr.push({
+      season,
+      bills_count: cnt,
+      avg_units_kwh: Math.round(avgU * 10) / 10,
+      avg_bill_inr: Math.round(avgAmt * 100) / 100,
+    });
+    if (cnt && avgU > peakAvg) {
+      peakAvg = avgU;
       peakSeason = season;
     }
-    if (vals.length && avg < lowAvg) lowAvg = avg;
+    if (cnt && avgU < lowAvg) lowAvg = avgU;
   }
-  const swing = lowAvg > 0 && lowAvg < Infinity ? Math.round(((peakAvg - lowAvg) / lowAvg) * 1000) / 10 : 0;
+  const swing =
+    lowAvg > 0 && lowAvg < Infinity ? Math.round(((peakAvg - lowAvg) / lowAvg) * 1000) / 10 : 0;
   return {
     status: "completed",
     peak_season: peakSeason || "N/A",
     seasonal_swing_percent: swing,
-    seasons: breakdown,
+    message: peakSeason
+      ? `Peak demand observed in ${peakSeason} (${swing}% swing vs lowest season).`
+      : "Seasonal breakdown computed across uploaded cycles.",
+    seasons: seasonsArr,
   };
 }
 
@@ -371,11 +397,20 @@ export function clusterProfile(latestUnits: number) {
     { cluster: "Moderate Domestic Tier", range: "151–300 kWh/mo", centroid: 225 },
     { cluster: "High Cooling/Peak Tier", range: ">300 kWh/mo", centroid: 390 },
   ];
-  let assigned = clusterDescriptions[1];
-  if (latestUnits <= 150) assigned = clusterDescriptions[0];
-  else if (latestUnits > 300) assigned = clusterDescriptions[2];
+  let idx = 1;
+  if (latestUnits <= 150) idx = 0;
+  else if (latestUnits > 300) idx = 2;
+  const assigned = clusterDescriptions[idx];
   return {
     assigned_cluster: assigned.cluster,
+    cluster_index: idx,
+    household_units: Math.round(latestUnits * 10) / 10,
+    efficiency_assessment:
+      idx === 0
+        ? "Low energy footprint within subsidized/lower APERC slabs."
+        : idx === 1
+        ? "Balanced residential usage; cooling control can prevent Tier 5/6 slab jumps."
+        : "High demand tier (>₹8.75/unit marginal rate); cooling & heavy-load shaving strongly recommended.",
     range: assigned.range,
     cluster_descriptions: clusterDescriptions,
   };
