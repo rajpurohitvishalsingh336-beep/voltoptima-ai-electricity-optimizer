@@ -1,3 +1,4 @@
+import zlib from "zlib";
 import { calculateBill, calculateCarbonImpact, maskServiceNumber, normalizeProviderName } from "./tariff";
 
 const MONTH_NAMES = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -600,38 +601,107 @@ export function parseCSVText(text: string): { headers: string[]; rows: Record<st
   return { headers, rows };
 }
 
+function extractReadablePdfText(bytes: Buffer): string {
+  const latin = bytes.toString("latin1");
+  const chunks: string[] = [latin];
+
+  // Inflate FlateDecode PDF streams
+  let pos = 0;
+  while (pos < bytes.length) {
+    const startIdx = bytes.indexOf("stream", pos);
+    if (startIdx === -1) break;
+    let dataStart = startIdx + 6;
+    if (bytes[dataStart] === 0x0d && bytes[dataStart + 1] === 0x0a) dataStart += 2;
+    else if (bytes[dataStart] === 0x0a || bytes[dataStart] === 0x0d) dataStart += 1;
+
+    const endIdx = bytes.indexOf("endstream", dataStart);
+    if (endIdx === -1) break;
+    const streamSlice = bytes.subarray(dataStart, endIdx);
+    pos = endIdx + 9;
+
+    const tryDecompress = (fn: (b: Buffer) => Buffer) => {
+      try {
+        chunks.push(fn(streamSlice).toString("latin1"));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (!tryDecompress((b) => zlib.inflateSync(b))) {
+      tryDecompress((b) => zlib.inflateRawSync(b));
+    }
+  }
+
+  // Decode PDF text operators: hex strings (<414e...>) and literal strings ((text))
+  const lines: string[] = [];
+  for (const chunk of chunks) {
+    const hexMatches = chunk.match(/<[0-9A-Fa-f]{4,}>/g);
+    if (hexMatches) {
+      for (const hm of hexMatches) {
+        const hex = hm.slice(1, -1);
+        if (hex.length % 2 === 0) {
+          const decoded = Buffer.from(hex, "hex").toString("utf8").replace(/[^\x20-\x7E]/g, " ");
+          if (/[A-Za-z0-9]/.test(decoded)) lines.push(decoded);
+        }
+      }
+    }
+    const parenMatches = chunk.match(/\((?:\\.|[^\\()]){2,250}\)/g);
+    if (parenMatches) {
+      for (const pm of parenMatches) {
+        const decoded = pm
+          .slice(1, -1)
+          .replace(/\\([()\\])/g, "$1")
+          .replace(/[^\x20-\x7E]/g, " ");
+        if (/[A-Za-z0-9]/.test(decoded)) lines.push(decoded);
+      }
+    }
+  }
+
+  return `${lines.join("\n")}\n${latin}`;
+}
+
 export function extractBillFromTextOrPdf(bytes: Buffer, filename: string) {
   const lowerName = filename.toLowerCase();
   const isPdf = lowerName.endsWith(".pdf");
-  const ascii = bytes.toString("latin1");
-
-  // Basic PDF/text extraction for digital text PDFs
-  let rawText = ascii;
-  if (isPdf) {
-    const matches = ascii.match(/\(([^()]{2,200})\)/g);
-    if (matches && matches.length > 0) {
-      rawText = matches.map((m) => m.slice(1, -1)).join(" ");
-    }
-  }
+  const rawText = isPdf ? extractReadablePdfText(bytes) : bytes.toString("latin1");
 
   let discom = "APSPDCL";
   if (/APEPDCL/i.test(rawText)) discom = "APEPDCL";
   else if (/APCPDCL/i.test(rawText)) discom = "APCPDCL";
   else if (/APSPDCL/i.test(rawText)) discom = "APSPDCL";
+  else if (/MSEDCL/i.test(rawText)) discom = "MSEDCL";
+  else if (/BESCOM/i.test(rawText)) discom = "BESCOM";
 
-  const scMatch = rawText.match(/(?:Service\s*No|SC\s*No|Consumer\s*No)[^\d]*(\d{8,14})/i);
-  const unitsMatch = rawText.match(/(?:Units\s*Consumed|Total\s*Units|Billed\s*Units)[^\d]*(\d+(?:\.\d+)?)/i);
-  const totalMatch = rawText.match(/(?:Total\s*(?:Amount|Payable)|Net\s*Payable)[^\d]*(?:Rs\.?|₹)?\s*(\d+(?:,\d+)*(?:\.\d+)?)/i);
-  const prevMatch = rawText.match(/(?:Previous\s*Reading|Prev\.?\s*Reading)[^\d]*(\d+(?:\.\d+)?)/i);
-  const currMatch = rawText.match(/(?:Current\s*Reading|Present\s*Reading)[^\d]*(\d+(?:\.\d+)?)/i);
+  const scMatch = rawText.match(/(?:Service\s*No|SC\s*No|Consumer\s*No)[^\d\n]*(\d{8,14})/i);
+  const unitsMatch = rawText.match(/(?:Units\s*Consumed|Total\s*Units|Billed\s*Units)[^\d\n]*(\d+(?:\.\d+)?)/i);
+  const totalMatch = rawText.match(/(?:Total\s*(?:Amount|Payable)|Net\s*Payable)[^\d\n]*(?:Rs\.?|INR|₹)?\s*(\d+(?:,\d+)*(?:\.\d+)?)/i);
+  const prevMatch = rawText.match(/(?:Previous\s*Reading|Prev\.?\s*Reading)[^\d\n]*(\d+(?:\.\d+)?)/i);
+  const currMatch = rawText.match(/(?:Current\s*Reading|Present\s*Reading)[^\d\n]*(\d+(?:\.\d+)?)/i);
+  const loadMatch = rawText.match(/(?:Sanctioned\s*Load|Contracted\s*Load)[^\d\n]*(\d+(?:\.\d+)?)/i);
+  const dueMatch = rawText.match(/(?:Due\s*Date)[^0-9\n]*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})/i);
 
   const sc = scMatch?.[1] || "";
-  const units = unitsMatch ? Number(unitsMatch[1]) : 0;
-  const total = totalMatch ? Number(totalMatch[1].replace(/,/g, "")) : 0;
   const prev = prevMatch ? Number(prevMatch[1]) : 0;
-  const curr = currMatch ? Number(currMatch[1]) : units;
+  const curr = currMatch ? Number(currMatch[1]) : 0;
+  const units = unitsMatch ? Number(unitsMatch[1]) : curr > prev ? curr - prev : 0;
+  const total = totalMatch ? Number(totalMatch[1].replace(/,/g, "")) : 0;
 
-  const foundCount = [scMatch, unitsMatch, totalMatch].filter(Boolean).length;
+  let billMonth = new Date().getMonth() + 1;
+  let billYear = new Date().getFullYear();
+  let isoDue = "";
+  if (dueMatch?.[1]) {
+    const parts = dueMatch[1].split(/[/-]/);
+    if (parts.length === 3) {
+      const m = Number(parts[1]);
+      const y = Number(parts[2].length === 2 ? `20${parts[2]}` : parts[2]);
+      if (m >= 1 && m <= 12) billMonth = m;
+      if (y >= 2000 && y <= 2035) billYear = y;
+      isoDue = `${y}-${String(m).padStart(2, "0")}-${parts[0].padStart(2, "0")}`;
+    }
+  }
+
+  const foundCount = [scMatch, unitsMatch || (currMatch && prevMatch), totalMatch].filter(Boolean).length;
+  const confidence = Math.min(100, foundCount * 30 + (prevMatch && currMatch ? 10 : 0));
   const ocrStatus = foundCount >= 2 ? "extracted" : "manual_review_required";
 
   return {
@@ -639,18 +709,20 @@ export function extractBillFromTextOrPdf(bytes: Buffer, filename: string) {
     discom_identified: discom,
     masked_service_number: sc ? maskServiceNumber(sc) : "Not Provided",
     ocr_status: ocrStatus,
-    ocr_method: isPdf ? "pdf_text_parser" : "manual_review_fallback",
+    ocr_method: isPdf ? "pdf_stream_text_parser" : "manual_review_fallback",
     extracted_data: {
       discom_name: discom,
       consumer_service_number: sc,
       masked_service_number: sc ? maskServiceNumber(sc) : "Not Provided",
-      bill_month: new Date().getMonth() + 1,
-      bill_year: new Date().getFullYear(),
+      bill_month: billMonth,
+      bill_year: billYear,
       previous_reading: prev,
-      current_reading: curr,
+      current_reading: curr || units,
       units_consumed: units,
       total_amount: total,
-      confidence_score: foundCount >= 2 ? 90 : 0,
+      sanctioned_load_kw: loadMatch ? Number(loadMatch[1]) : 2.0,
+      due_date: isoDue,
+      confidence_score: confidence,
     },
   };
 }

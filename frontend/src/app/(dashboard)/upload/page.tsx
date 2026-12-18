@@ -80,9 +80,7 @@ export default function UploadPage() {
   const [consumptionReport, setConsumptionReport] = useState<any>(null);
   const [applianceReport, setApplianceReport] = useState<any>(null);
 
-  const handleBillUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processBillFile = async (file: File) => {
     setLoading(true);
     setMessage(null);
     setExtractedBill(null);
@@ -127,6 +125,28 @@ export default function UploadPage() {
       setMessage({ type: "error", text: msg });
       toast.error(msg);
     } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBillUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processBillFile(file);
+  };
+
+  const handleLoadSampleBillPdf = async () => {
+    setLoading(true);
+    try {
+      const resp = await fetch("/sample_data/sample_ap_bill.pdf");
+      if (!resp.ok) throw new Error("Could not fetch sample_ap_bill.pdf");
+      const blob = await resp.blob();
+      const file = new File([blob], "sample_ap_bill.pdf", { type: "application/pdf" });
+      await processBillFile(file);
+    } catch (err: any) {
+      const msg = err?.message || "Failed to load sample PDF bill";
+      setMessage({ type: "error", text: msg });
+      toast.error(msg);
       setLoading(false);
     }
   };
@@ -329,16 +349,35 @@ export default function UploadPage() {
               Supported formats: PDF, PNG, JPG, JPEG up to 10 MB (APSPDCL, APCPDCL, APEPDCL)
             </p>
 
-            <label className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs cursor-pointer shadow-sm transition-all">
-              <span>{loading ? "Processing Bill..." : "Browse Bill File"}</span>
-              <input
-                type="file"
-                accept=".pdf,.png,.jpg,.jpeg"
-                onChange={handleBillUpload}
-                className="hidden"
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <label className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs cursor-pointer shadow-sm transition-all">
+                <span>{loading ? "Processing Bill..." : "Browse Bill File"}</span>
+                <input
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg"
+                  onChange={handleBillUpload}
+                  className="hidden"
+                  disabled={loading}
+                />
+              </label>
+              <button
+                type="button"
                 disabled={loading}
-              />
-            </label>
+                onClick={handleLoadSampleBillPdf}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs transition-colors disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Test Sample AP Bill PDF</span>
+              </button>
+              <a
+                href="/sample_data/sample_ap_bill.pdf"
+                download="sample_ap_bill.pdf"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-semibold text-xs transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download Sample PDF</span>
+              </a>
+            </div>
           </div>
 
           {extractedBill && editFields && (
